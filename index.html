@@ -191,6 +191,9 @@ input[type=checkbox]{width:18px;height:18px;accent-color:var(--felt)}
 .mini-leg span{display:inline-flex;align-items:center;gap:6px}
 .mini-leg i{width:14px;height:3px;border-radius:2px;display:inline-block}
 details.tbl summary{cursor:pointer;padding:12px 16px;font-weight:600;font-size:14px}
+.odds{display:inline-flex;flex-direction:column;align-items:flex-end;gap:3px;min-width:56px}
+.odds .num{font-weight:600}
+.odds i{display:block;width:56px;height:4px;border-radius:2px;background:linear-gradient(90deg,var(--gold) var(--w),var(--line) var(--w))}
 .cfg-group{display:flex;flex-direction:column;gap:8px}
 .cfg-t{font-weight:600;font-size:14px}
 .note{font-size:13px;color:var(--muted)}
@@ -493,7 +496,6 @@ function render(){
       <div class="top-ctl">
         ${seasons.length ? `<label class="hide-sm" for="season-sel" style="opacity:.75">Temporada</label>
         <select id="season-sel" data-act="season">${seasons.map(s => `<option value="${s.id}" ${s.id===S.seasonId?"selected":""}>${s.year}</option>`).join("")}</select>` : ""}
-        <a class="ghost" href="/regras/" style="text-decoration:none">Regras</a>
         ${DEMO ? "" : `<button class="ghost" data-act="logout">Sair</button>`}
       </div>
     </div>
@@ -520,7 +522,6 @@ function loginView(){
     <button class="btn primary" type="submit" ${S.busy?"disabled":""}>${S.signup ? "Criar senha e entrar" : "Entrar"}</button>
     <button class="btn" type="button" data-act="toggle-signup">${S.signup ? "Já tenho senha" : "Primeiro acesso? Criar senha"}</button>
     <p class="note" style="margin:0">Use o e-mail que o administrador cadastrou no grupo.</p>
-    <a class="note" href="/regras/" style="text-align:center">Ver as regras do campeonato</a>
   </form></div>`;
 }
 
@@ -667,9 +668,67 @@ function rankAt(d, i, pid){
   return 1 + d.series.filter(s => s.best[i] > me.best[i]).length;
 }
 
+// ---------- Chance de título (simulação) ----------
+// Semanas regulares previstas no ano: valor das regras ou, se vazio, contagem automática do dia do encontro até 15/12.
+function plannedWeeks(){
+  const c = cfg(); if (Number(c.season_weeks) > 0) return Number(c.season_weeks);
+  const y = season()?.year || today().getFullYear();
+  const first = seasonEvents().find(e => e.status !== "cancelado" && !e.is_final);
+  let d = first ? pd(first.date) : new Date(y, 0, 1), end = new Date(y, 11, 15), k = 0;
+  while (d.getDay() !== Number(c.weekday)) d.setDate(d.getDate() + 1);
+  for (; d <= end; d.setDate(d.getDate() + 7)) k++;
+  return k;
+}
+function rng(seed){ let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+const _odds = {};
+function champOdds(type){
+  const c = cfg(), evs = seasonEvents().filter(e => e.status === "realizado");
+  const reg = evs.filter(e => !e.is_final), fin = evs.find(e => e.is_final);
+  const rows = standings(type), planned = plannedWeeks(), remaining = Math.max(0, planned - reg.length);
+  const key = [type, S.seasonId, evs.map(e => e.id).join("."), S.cash.length, S.tourney.length, c.top_n, planned, activePlayers().length].join("|");
+  if (_odds[key]) return _odds[key];
+  const out = { p: {}, remaining, planned, done: !!fin, sims: 0 };
+  if (!rows.length) return (_odds[key] = out);
+  if (fin){ const top = rows.filter(r => r.rank === 1); rows.forEach(r => out.p[r.pid] = top.includes(r) ? 1 / top.length : 0); return (_odds[key] = out); }
+  // histórico: frequência e desempenho relativo (0 = último, 1 = primeiro) de cada semana jogada
+  const ids = [...new Set([...rows.map(r => r.pid), ...activePlayers().map(p => p.id)])];
+  const hist = {};
+  ids.forEach(pid => hist[pid] = { rel: [], pts: [], att: 0 });
+  reg.forEach(ev => {
+    const res = type === "cash" ? cashResults(ev) : tourneyResults(ev).out, N = Object.keys(res).length;
+    for (const [pid, r] of Object.entries(res)){ const H = hist[pid] ||= { rel: [], pts: [], att: 0 }; H.pts.push(r.pts); H.rel.push(N > 1 ? Math.max(0, r.pts - 1) / (N - 1) : 0.5); }
+  });
+  ids.forEach(pid => { const H = hist[pid]; H.att = reg.length ? Math.min(0.97, Math.max(0.15, H.pts.length / reg.length)) : 0.75; if (player(pid)?.active === false) H.att = 0; });
+  const SIMS = 4000, R = rng([...key].reduce((a, ch) => (a * 31 + ch.charCodeAt(0)) | 0, 7));
+  const draw = H => { const h = H.rel.length; const base = R() < h / (h + 3) ? H.rel[Math.floor(R() * h)] : R(); return base + (R() - 0.5) * 0.35; };
+  const wins = Object.fromEntries(ids.map(id => [id, 0]));
+  for (let s = 0; s < SIMS; s++){
+    const pts = Object.fromEntries(ids.map(id => [id, hist[id].pts.slice()]));
+    const play = (prob, mult, target) => {
+      const att = ids.filter(id => hist[id].att > 0 && R() < prob(hist[id]));
+      if (att.length < 2) return;
+      att.map(id => [id, draw(hist[id])]).sort((a,b) => b[1] - a[1]).forEach(([id], i) => target(id, (att.length - i) * mult));
+    };
+    for (let w = 0; w < remaining; w++) play(H => H.att, 1, (id, v) => pts[id].push(v));
+    const fin2 = {}; play(H => Math.max(H.att, 0.85), 2, (id, v) => fin2[id] = v);
+    let best = -1, bestB = -1, win = [];
+    ids.forEach(id => {
+      const arr = pts[id], f = fin2[id] || 0;
+      const tot = [...arr].sort((a,b) => b - a).slice(0, c.top_n).reduce((a,b) => a + b, 0) + f, bru = arr.reduce((a,b) => a + b, 0) + f;
+      if (tot > best || (tot === best && bru > bestB)){ best = tot; bestB = bru; win = [id]; }
+      else if (tot === best && bru === bestB) win.push(id);
+    });
+    win.forEach(id => wins[id] += 1 / win.length);
+  }
+  ids.forEach(id => out.p[id] = wins[id] / SIMS);
+  out.sims = SIMS;
+  return (_odds[key] = out);
+}
+const fmtOdds = p => p == null ? "—" : p >= 0.9995 ? "100%" : p <= 0 ? "0%" : p < 0.01 ? "<1%" : p > 0.99 ? ">99%" : Math.round(p * 100) + "%";
+
 // ---------- Ranking ----------
 function rankingView(){
-  const type = S.rankType, c = cfg(), rows = standings(type), nums = weekNumbers();
+  const type = S.rankType, c = cfg(), rows = standings(type), nums = weekNumbers(), odds = champOdds(type);
   const evs = seasonEvents(), done = evs.filter(e => e.status === "realizado");
   const finalDone = done.some(e => e.is_final);
   const nx = upcoming(1)[0];
@@ -691,7 +750,7 @@ function rankingView(){
   </div>
   <div class="panel tbl-wrap">
     ${rows.length ? `<table>
-      <thead><tr><th class="c">#</th><th>Jogador</th><th class="r">Total</th><th class="r hide-sm">TOP ${c.top_n}</th><th class="r hide-sm">Final ×2</th><th class="r">Semanas</th><th class="r hide-sm">Desempate</th><th class="r">Prêmio</th></tr></thead>
+      <thead><tr><th class="c">#</th><th>Jogador</th><th class="r">Total</th><th class="r" title="Chance estimada de terminar campeão">Chance de título</th><th class="r hide-sm">TOP ${c.top_n}</th><th class="r hide-sm">Final ×2</th><th class="r">Semanas</th><th class="r hide-sm">Desempate</th><th class="r">Prêmio</th></tr></thead>
       <tbody>${rows.map(r => {
         const open = S.expanded === type + r.pid;
         const weeks = [...r.reg].sort((a,b) => byDate(a.ev,b.ev));
@@ -699,13 +758,14 @@ function rankingView(){
           <td class="c"><span class="chip ${r.rank<=3?"p"+r.rank:""}">${r.rank}</span></td>
           <td><strong>${esc(pname(r.pid))}</strong></td>
           <td class="r"><span class="pts">${r.total}</span></td>
+          <td class="r"><span class="odds"><span class="num">${fmtOdds(odds.p[r.pid])}</span><i style="--w:${Math.round((odds.p[r.pid] || 0) * 100)}%"></i></span></td>
           <td class="r num hide-sm">${r.top}</td>
           <td class="r num hide-sm">${r.final == null ? "—" : r.final}</td>
           <td class="r num">${r.played}${r.discarded ? ` <span class="muted">(−${r.discarded})</span>` : ""}</td>
           <td class="r num hide-sm muted">${r.bruto}</td>
           <td class="r num">${r.rank <= prizes.length ? brl(prizes[r.rank-1]) : ""}</td>
         </tr>
-        ${open ? `<tr><td colspan="8" style="background:var(--surface-2)">
+        ${open ? `<tr><td colspan="9" style="background:var(--surface-2)">
           <div class="note">Pontos por semana — riscadas não entram na soma (fora das ${c.top_n} melhores)</div>
           <div class="weeks">${weeks.map(w => `<span class="wk ${r.kept.has(w.ev.id)?"":"off"}" title="${esc(weekName(w.ev, nums) + " · " + dd(pd(w.ev.date)) + (w.reason ? " · " + w.reason : ""))}">${weekShort(w.ev, nums)} <b>${w.pts}</b></span>`).join("")}
           ${r.final != null ? `<span class="wk fin">Final <b>${r.final}</b></span>` : ""}</div>
@@ -713,7 +773,8 @@ function rankingView(){
       }).join("")}</tbody></table>`
       : `<div class="empty">Nenhuma semana realizada nesta temporada ainda. A pontuação aparece aqui assim que a primeira noite for lançada.</div>`}
   </div>
-  <p class="note">Pontuação: o 1º do dia recebe tantos pontos quanto o número de presentes e o último recebe 1. No cash, quem passa de ${c.cash.limit} cacifes ou joga menos de 2 horas fica com 0. Total = ${c.top_n} melhores semanas + dia final em dobro. Empate decidido pela soma de todas as semanas (coluna Desempate).</p>`;
+  <p class="note">Pontuação: o 1º do dia recebe tantos pontos quanto o número de presentes e o último recebe 1. No cash, quem passa de ${c.cash.limit} cacifes ou joga menos de 2 horas fica com 0. Total = ${c.top_n} melhores semanas + dia final em dobro. Empate decidido pela soma de todas as semanas (coluna Desempate).</p>
+  ${rows.length ? `<p class="note" style="margin:0"><b>Chance de título:</b> ${odds.done ? "campeonato encerrado." : `estimativa feita simulando ${fnum(odds.sims)} vezes o resto do campeonato: ${odds.remaining} ${odds.remaining === 1 ? "semana regular" : "semanas regulares"} que ${odds.remaining === 1 ? "falta" : "faltam"} (de ${odds.planned} previstas) e o dia final em dobro. Cada jogador entra na simulação com a frequência e o desempenho que teve até agora, e as regras de descarte e desempate são aplicadas. É uma probabilidade, não uma garantia.`}</p>` : ""}`;
 }
 
 // ---------- Evolução ----------
@@ -1256,6 +1317,7 @@ function adminView(){
       <label class="f" for="cf-fm">Primeira mensalidade em<select id="cf-fm">${MON.map((m,i) => `<option value="${i+1}" ${Number(c.first_month)===i+1?"selected":""}>${m}</option>`).join("")}</select></label>
       <label class="f" for="cf-wd">Dia do encontro<select id="cf-wd">${WD.map((w,i) => `<option value="${i}" ${Number(c.weekday)===i?"selected":""}>${w}</option>`).join("")}</select></label>
       <label class="f" for="cf-top">Melhores semanas que contam<input id="cf-top" type="number" min="1" value="${c.top_n}"></label>
+      <label class="f" for="cf-sw">Semanas regulares previstas no ano<input id="cf-sw" type="number" min="0" placeholder="automático (${plannedWeeks()})" value="${Number(c.season_weeks) > 0 ? c.season_weeks : ""}"></label>
     </div></div>
     <div class="cfg-group"><div class="cfg-t">Cash game</div><div class="form-grid">
       <label class="f" for="cf-cb">Cacife semanal (R$)<input id="cf-cb" type="number" step="0.01" value="${c.cash.buyin}"></label>
@@ -1418,7 +1480,7 @@ document.addEventListener("submit", async e => {
       const bad = [["Divisão do prêmio do dia", ts], ["Divisão no dia final", fts]].find(([,l]) => Math.round(l.reduce((a,b) => a + b, 0)) !== 100);
       if (bad){ err.textContent = `${bad[0]} precisa somar 100% (hoje soma ${bad[1].reduce((a,b) => a + b, 0)}%).`; err.hidden = false; return; }
       const config = { ...cur,
-        fee: n("cf-fee"), installments: n("cf-inst"), first_month: n("cf-fm"), weekday: n("cf-wd"), top_n: n("cf-top"),
+        fee: n("cf-fee"), installments: n("cf-inst"), first_month: n("cf-fm"), weekday: n("cf-wd"), top_n: n("cf-top"), season_weeks: n("cf-sw") || 0,
         cash: { buyin: n("cf-cb"), chips: n("cf-cc"), limit: n("cf-cl") },
         final_cash: { buyin: n("cf-fcb"), chips: n("cf-fcc"), limit: n("cf-fcl") },
         tourney: { buyin: n("cf-tb"), rebuy: n("cf-tr"), split: ts },
