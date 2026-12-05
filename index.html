@@ -292,6 +292,7 @@ function weekNumbers(){ const m = {}; let k = 0; seasonEvents().filter(e => e.st
 function weekName(ev, nums){ if (ev.is_final) return "Dia final"; const n = (nums || weekNumbers())[ev.id]; return n ? `Semana ${pad2(n)}` : "Semana cancelada"; }
 function weekShort(ev, nums){ if (ev.is_final) return "Final"; const n = (nums || weekNumbers())[ev.id]; return n ? `S${pad2(n)}` : "—"; }
 const player = id => S.players.find(p => p.id === id);
+const hostLabel = id => id ? `Casa de ${esc(pname(id))}` : "Casa neutra";
 const pname = id => player(id)?.name || "—";
 const isAdmin = () => !!S.me?.admin && !S.asPlayer;
 const byDate = (a,b) => a.date < b.date ? -1 : a.date > b.date ? 1 : a.id - b.id;
@@ -745,7 +746,7 @@ function rankingView(){
   <div class="stats">
     <div class="stat"><span class="k">Líder</span><span class="v">${leader ? esc(pname(leader.pid)) : "—"}</span><span class="s num">${leader ? leader.total + " pts" : "sem jogos"}</span></div>
     <div class="stat"><span class="k">Semanas jogadas</span><span class="v num">${done.filter(e=>!e.is_final).length}</span><span class="s">contam as ${c.top_n} melhores de cada um</span></div>
-    <div class="stat"><span class="k">Próximo encontro</span><span class="v">${nx ? fmtD(nx.date) : "—"}</span><span class="s">${nx ? "casa de " + esc(pname(nx.host)) : "defina o rodízio"}</span></div>
+    <div class="stat"><span class="k">Próximo encontro</span><span class="v">${nx ? fmtD(nx.date) : "—"}</span><span class="s">${nx ? (nx.host ? "casa de " + esc(pname(nx.host)) : "casa neutra") : "defina o rodízio"}</span></div>
     <div class="stat"><span class="k">Dia final</span><span class="v">${finalDone ? "Realizado" : "Pontos em dobro"}</span><span class="s">não pode ser descartado</span></div>
   </div>
   <div class="panel tbl-wrap">
@@ -1014,7 +1015,7 @@ function weeksView(){
       const open = S.openEvent === ev.id;
       return `<button class="ev" data-act="open-event" data-v="${ev.id}" aria-expanded="${open}">
         <span class="date">${fmtD(ev.date)}</span>
-        <span class="who"><strong>${ev.is_final ? `<span class="pill gold">Dia final</span>` : weekName(ev, nums)} · Casa de ${esc(pname(ev.host_id))}</strong>
+        <span class="who"><strong>${ev.is_final ? `<span class="pill gold">Dia final</span>` : weekName(ev, nums)} · ${hostLabel(ev.host_id)}</strong>
           <span>${ev.status === "realizado" ? `${pres} presentes · Cash: ${cw ? esc(pname(+cw[0])) : "—"} · Torneio: ${tw ? esc(pname(+tw[0])) : "—"}` : esc(ev.notes || "")}</span></span>
         ${st}
       </button>${open ? eventDetail(ev) : ""}`;
@@ -1090,7 +1091,7 @@ function editorView(){
   <div class="head-row"><h2>${ev.id ? "Editar " + (ev.is_final ? "dia final" : weekName(ev).toLowerCase()) : "Lançar semana"}</h2><button class="btn" data-act="cancel-edit">Voltar</button></div>
   <div class="panel panel-pad form-grid">
     <label class="f" for="ed-date">Data<input id="ed-date" type="date" value="${ev.date}" data-ed="ev.date"></label>
-    <label class="f" for="ed-host">Casa de<select id="ed-host" data-ed="ev.host_id">${players.map(p => `<option value="${p.id}" ${p.id===ev.host_id?"selected":""}>${esc(p.name)}</option>`).join("")}</select></label>
+    <label class="f" for="ed-host">Casa de<select id="ed-host" data-ed="ev.host_id">${players.map(p => `<option value="${p.id}" ${p.id===ev.host_id?"selected":""}>${esc(p.name)}</option>`).join("")}<option value="" ${!ev.host_id?"selected":""}>Casa neutra (não conta no rodízio)</option></select></label>
     <label class="f" for="ed-status">Situação<select id="ed-status" data-ed="ev.status">${[["realizado","Realizada"],["agendado","Agendada"],["cancelado","Cancelada"]].map(([v,l]) => `<option value="${v}" ${ev.status===v?"selected":""}>${l}</option>`).join("")}</select></label>
     <label class="f" for="ed-final">Tipo<select id="ed-final" data-ed="ev.is_final" data-rerender="1"><option value="0" ${!ev.is_final?"selected":""}>Semana regular</option><option value="1" ${ev.is_final?"selected":""}>Dia final (pontos em dobro)</option></select></label>
     <label class="f" for="ed-notes" style="grid-column:1/-1">Observações<input id="ed-notes" type="text" value="${esc(ev.notes||"")}" data-ed="ev.notes" placeholder="Opcional"></label>
@@ -1175,9 +1176,9 @@ function hostsView(){
   <div class="two">
     <div class="panel">
       <div class="panel-pad" style="padding-bottom:8px"><h3>Próximos encontros</h3></div>
-      ${next.length ? `<ul class="order">${next.map((n,i) => `<li class="${i===0?"next":""}"><span class="n">${fmtD(n.date)}</span><span class="nm" style="padding-left:28px"><strong>Casa de ${esc(pname(n.host))}</strong>${player(n.host)?.address ? `<small>${esc(player(n.host).address)}</small>` : ""}</span>${n.projected ? `<span class="pill plain">previsto</span>` : `<span class="pill good">agendado</span>`}</li>`).join("")}</ul>`
+      ${next.length ? `<ul class="order">${next.map((n,i) => `<li class="${i===0?"next":""}"><span class="n">${fmtD(n.date)}</span><span class="nm" style="padding-left:28px"><strong>${hostLabel(n.host)}</strong>${player(n.host)?.address ? `<small>${esc(player(n.host).address)}</small>` : ""}</span>${n.projected ? `<span class="pill plain">previsto</span>` : `<span class="pill good">agendado</span>`}</li>`).join("")}</ul>`
         : `<div class="empty">Monte a ordem do rodízio${admin ? " ao lado" : " (administrador)"} para ver as próximas casas.</div>`}
-      <div class="panel-pad note">Encontros às ${WD[cfg().weekday]}s. A próxima casa é quem recebeu menos vezes na temporada; em empate, vale a ordem fixa. Se uma semana for numa casa trocada, quem foi pulado volta a ser o próximo. Para marcar uma troca, lance a semana como agendada com a outra casa.</div>
+      <div class="panel-pad note">Encontros às ${WD[cfg().weekday]}s. A próxima casa é quem recebeu menos vezes na temporada; em empate, vale a ordem fixa. Se uma semana for numa casa trocada, quem foi pulado volta a ser o próximo. Para marcar uma troca, lance a semana como agendada com a outra casa. Para um encontro fora da casa de alguém (bar, clube, viagem), escolha "Casa neutra": a data é usada, mas ninguém soma uma vez no rodízio e a sequência continua de onde estava.</div>
     </div>
     <div class="panel">
       <div class="panel-pad" style="padding-bottom:8px"><h3>Ordem fixa</h3></div>
@@ -1437,7 +1438,7 @@ function bindEditor(el){
   const [scope, a, b] = el.dataset.ed.split(".");
   let val = el.type === "checkbox" ? el.checked : el.value;
   if (scope === "ev"){
-    if (a === "host_id") val = Number(val);
+    if (a === "host_id") val = val ? Number(val) : null;
     if (a === "is_final") val = val === "1";
     E.ev[a] = val;
     if (a === "status") render();
