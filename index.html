@@ -739,6 +739,7 @@ function efficiency(type){
   for (const k in out) out[k].idx = out[k].max ? out[k].got / out[k].max : 0;
   return out;
 }
+const effCell = (p, n) => `<td class="r" title="${p} de ${n} pontos possíveis"><span class="num">${n ? fmtIdx(p / n) : "—"}</span><br><span class="note num">${p}/${n}</span></td>`;
 const fmtIdx = v => v == null ? "—" : v.toLocaleString("pt-BR", { minimumFractionDigits: 3, maximumFractionDigits: 3 });
 
 // ---------- Ranking ----------
@@ -1042,6 +1043,7 @@ function weeksView(){
 function eventDetail(ev){
   const cc = ev.is_final ? cfg().final_cash : cfg().cash;
   const cr = Object.entries(cashResults(ev)).sort((a,b) => a[1].pos - b[1].pos);
+  const nC = cr.length;
   const tr = tourneyResults(ev), trs = Object.entries(tr.out).sort((a,b) => (a[1].pos||99) - (b[1].pos||99));
   const hands = S.hands.filter(h => h.event_id === ev.id), sc = cfg().special;
   const present = new Set([...cr.map(x=>x[0]), ...trs.map(x=>x[0])]).size;
@@ -1051,19 +1053,20 @@ function eventDetail(ev){
     ${ev.notes && ev.status === "realizado" ? `<div class="note">${esc(ev.notes)}</div>` : ""}
     <div class="two">
       <div class="panel tbl-wrap"><div class="panel-pad" style="padding-bottom:4px"><h3>Cash game ${ev.is_final ? "· final" : ""}</h3></div>
-        ${cr.length ? `<table><thead><tr><th class="c">#</th><th>Jogador</th><th class="r">Cacifes</th><th class="r">Resultado</th><th class="r">Pts</th></tr></thead><tbody>
+        ${cr.length ? `<table><thead><tr><th class="c">#</th><th>Jogador</th><th class="r">Cacifes</th><th class="r">Resultado</th><th class="r">Pts</th><th class="r" title="Pontos do dia ÷ número de presentes">Aproveit.</th></tr></thead><tbody>
         ${cr.map(([pid,r]) => `<tr><td class="c"><span class="chip ${r.pos<=3?"p"+r.pos:""}">${r.pos}</span></td><td>${esc(pname(+pid))}${r.reason ? `<br><span class="pill bad">${esc(r.reason)}</span>` : ""}</td>
-          <td class="r num">${r.buyins}</td><td class="r num" style="color:${r.lucro>=0?"var(--good)":"var(--bad)"}">${brlSigned(r.lucro)}</td><td class="r num"><b>${r.pts*mult}</b></td></tr>`).join("")}
+          <td class="r num">${r.buyins}</td><td class="r num" style="color:${r.lucro>=0?"var(--good)":"var(--bad)"}">${brlSigned(r.lucro)}</td><td class="r num"><b>${r.pts*mult}</b></td>${effCell(r.pts, nC)}</tr>`).join("")}
         </tbody></table>
         <div class="panel-pad note" style="padding-top:6px">Fichas: ${fnum(chipsIn)} compradas, ${fnum(chipsOut)} contadas ${chipsIn !== chipsOut ? `<span class="pill warn">diferença de ${fnum(chipsOut-chipsIn)}</span>` : `<span class="pill good">conferido</span>`}</div>` : `<div class="empty">Sem cash nesta data.</div>`}
       </div>
       <div class="panel tbl-wrap"><div class="panel-pad" style="padding-bottom:4px"><h3>Torneio ${ev.is_final ? "· final" : ""} · prêmio ${brl(tr.pool)}</h3></div>
-        ${trs.length ? `<table><thead><tr><th class="c">#</th><th>Jogador</th><th class="c">Re-buy</th><th class="r">Prêmio</th><th class="r">Pts</th></tr></thead><tbody>
+        ${trs.length ? `<table><thead><tr><th class="c">#</th><th>Jogador</th><th class="c">Re-buy</th><th class="r">Prêmio</th><th class="r">Pts</th><th class="r" title="Pontos do dia ÷ número de presentes">Aproveit.</th></tr></thead><tbody>
         ${trs.map(([pid,r]) => `<tr><td class="c"><span class="chip ${r.pos&&r.pos<=3?"p"+r.pos:""}">${r.pos||"—"}</span></td><td>${esc(pname(+pid))}</td><td class="c">${r.rebuy?"sim":""}</td>
-          <td class="r num">${r.prize ? brl(r.prize) : ""}</td><td class="r num"><b>${r.pts*mult}</b></td></tr>`).join("")}
+          <td class="r num">${r.prize ? brl(r.prize) : ""}</td><td class="r num"><b>${r.pts*mult}</b></td>${effCell(r.pts, tr.N)}</tr>`).join("")}
         </tbody></table>` : `<div class="empty">Sem torneio nesta data.</div>`}
       </div>
     </div>
+    <div class="note">Aproveitamento do dia: pontos ÷ número de presentes (vencedor = 1,000; zerado = 0,000). No dia final, sem o dobro. É a mesma conta do índice do Ranking, só que de uma noite.</div>
     ${hands.length ? `<div class="panel panel-pad"><h3 style="margin-bottom:6px">Mãos especiais</h3>${hands.map(h => `<div>${esc(pname(h.player_id))} — ${HAND_LABEL[h.kind]}: recebe ${brl(sc[h.kind])} de cada um dos outros ${present-1} presentes (${brl(sc[h.kind]*(present-1))})</div>`).join("")}</div>` : ""}
     ${isAdmin() ? `<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-act="edit-event" data-v="${ev.id}">Editar esta semana</button><button class="btn danger" data-act="del-event" data-v="${ev.id}">Excluir</button></div>` : ""}
   </div>`;
