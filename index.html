@@ -515,7 +515,7 @@ function render(){
     <span style="display:flex;gap:6px"><button data-act="asplayer">${S.asPlayer ? "Ver como administrador" : "Ver como jogador"}</button><button data-act="reset-demo">Recomeçar exemplo</button></span></div></div>` : ""}
   <main class="wrap" id="main">${!season() ? noSeasonView() : ({inicio:homeView, ranking:rankingView, evolucao:evolutionView, validos:bestWeeksView, semanas:weeksView, casas:hostsView, mensalidades:paymentsView, caixa:cashboxView, admin:adminView})[S.tab]()}</main>`;
   if (S.tab === "caixa") loadUrls();
-  if (S.tab === "evolucao" && season()) { drawEvo(); drawRank(); }
+  if (S.tab === "evolucao" && season()) { drawEvo(); drawRank(); drawEff(); }
   if (S.tab === "inicio" && season()) drawHome();
 }
 
@@ -869,6 +869,9 @@ function evolutionView(){
   <div class="panel"><div class="evo-wrap" id="evo-rank"></div></div>
   <p class="note" style="margin:0">Posição no campeonato ao fim de cada semana, pelo critério escolhido acima (${mode === "best" ? `melhores ${c.top_n}` : "pontos totais"}). Linha subindo é jogador ganhando posições. Pontuações iguais dividem a mesma posição${mode === "best" ? ", com desempate pela soma de todas as semanas, como no ranking" : ""}.</p>
   <p class="note">${mode === "best" ? `Melhores ${c.top_n}: a cada semana soma só as ${c.top_n} melhores semanas de cada jogador até ali, como no ranking oficial.` : "Pontos totais: soma de todas as semanas jogadas, sem descarte."} O dia final entra com pontos em dobro.</p>
+  <div class="head-row" style="margin-top:6px"><h2 style="font-size:18px">Índice de aproveitamento</h2></div>
+  <div class="panel"><div class="evo-wrap" id="evo-eff"></div></div>
+  <p class="note" style="margin:0">Pontos obtidos ÷ pontos possíveis, acumulado até cada semana, só nos jogos que o jogador disputou. Vai de 0 a 1: quem vence todos os jogos tem 1. Faltar não muda o índice (aparece como — na lista). Conta todas as semanas, sem descarte, e o dia final sem o dobro. O último ponto é o mesmo índice do Ranking.</p>
   <details class="panel tbl"><summary>Ver em tabela</summary><div class="tbl-wrap"><table>
     <thead><tr><th>Jogador</th>${d.points.map(p => `<th class="r" title="${esc(p.name)}">${p.label}</th>`).join("")}</tr></thead>
     <tbody>${order.map(s => `<tr><td style="white-space:nowrap"><strong>${esc(pname(s.pid))}</strong></td>${s[key].map(v => `<td class="r num">${v}</td>`).join("")}</tr>`).join("")}</tbody>
@@ -876,6 +879,10 @@ function evolutionView(){
   <details class="panel tbl"><summary>Ver posições em tabela</summary><div class="tbl-wrap"><table>
     <thead><tr><th>Jogador</th>${d.points.map(p => `<th class="r" title="${esc(p.name)}">${p.label}</th>`).join("")}</tr></thead>
     <tbody>${(() => { const rk = evoRanks(d, key); return order.map(s => `<tr><td style="white-space:nowrap"><strong>${esc(pname(s.pid))}</strong></td>${rk[s.pid].map(v => `<td class="r num">${v}º</td>`).join("")}</tr>`).join(""); })()}</tbody>
+  </table></div></details>
+  <details class="panel tbl"><summary>Ver aproveitamento em tabela</summary><div class="tbl-wrap"><table>
+    <thead><tr><th>Jogador</th>${d.points.map(p => `<th class="r" title="${esc(p.name)}">${p.label}</th>`).join("")}</tr></thead>
+    <tbody>${effEvo(type).series.sort((a,b) => (b.idx.at(-1) || 0) - (a.idx.at(-1) || 0)).map(s => `<tr><td style="white-space:nowrap"><strong>${esc(pname(s.pid))}</strong></td>${s.idx.map(v => `<td class="r num">${fmtIdx(v)}</td>`).join("")}</tr>`).join("")}</tbody>
   </table></div></details>` : ""}`;
 }
 
@@ -990,7 +997,65 @@ function drawRank(){
   const hit = box.querySelector(".evo-hit");
   hit.addEventListener("pointermove", show); hit.addEventListener("pointerdown", show); hit.addEventListener("pointerleave", hide);
 }
-let _evoT; window.addEventListener("resize", () => { clearTimeout(_evoT); _evoT = setTimeout(() => { if (S.tab === "evolucao") { drawEvo(); drawRank(); } if (S.tab === "inicio") drawHome(); }, 150); });
+// Aproveitamento acumulado: a mesma conta de efficiency(), refeita ao fim de cada semana. Quem falta mantém o índice; antes da estreia é null.
+function effEvo(type){
+  const evs = seasonEvents().filter(e => e.status === "realizado"), reg = evs.filter(e => !e.is_final), fin = evs.find(e => e.is_final), nums = weekNumbers();
+  const list = fin ? [...reg, fin] : reg;
+  const res = list.map(ev => type === "cash" ? cashResults(ev) : tourneyResults(ev).out), pids = new Set(res.flatMap(r => Object.keys(r).map(Number)));
+  const points = list.map(ev => ({ ev, label: ev.is_final ? "Final" : weekShort(ev, nums), name: weekName(ev, nums) }));
+  const series = [...pids].map(pid => {
+    let got = 0, max = 0; const idx = [], day = [];
+    res.forEach(r => { const N = Object.keys(r).length, x = r[pid]; if (x){ got += x.pts; max += N; } day.push(x ? `${x.pts}/${N}` : "—"); idx.push(max ? got / max : null); });
+    return { pid, idx, day };
+  });
+  return { points, series };
+}
+function drawEff(){
+  const box = document.getElementById("evo-eff"); if (!box) return;
+  const d = effEvo(S.rankType), n = d.points.length; if (!n) return;
+  const W = Math.max(280, box.clientWidth - 16), narrow = W < 520;
+  const H = narrow ? 290 : 360, m = { t: 14, r: narrow ? 92 : 128, b: 28, l: 34 };
+  const iw = W - m.l - m.r, ih = H - m.t - m.b;
+  const X = i => m.l + (n === 1 ? iw / 2 : i * iw / (n - 1)), Y = v => m.t + ih - v * ih;
+  const path = a => { let on = false; return a.map((v,i) => { if (v == null) return ""; const c = on ? "L" : "M"; on = true; return `${c}${X(i).toFixed(1)},${Y(v).toFixed(1)}`; }).join(""); };
+  const hi = d.series.filter(s => evoColor(s.pid)), lo = d.series.filter(s => !evoColor(s.pid));
+  let g = "";
+  [0, .25, .5, .75, 1].forEach(v => {
+    g += `<line x1="${m.l}" x2="${m.l + iw}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)" ${v ? 'stroke-dasharray="2 4"' : ""}/>`;
+    g += `<text class="ax" x="${m.l - 6}" y="${Y(v) + 4}" text-anchor="end">${v.toLocaleString("pt-BR")}</text>`;
+  });
+  const every = Math.max(1, Math.ceil(n / Math.max(2, Math.floor(iw / 40))));
+  d.points.forEach((p, i) => { if (i === n - 1 || (i % every === 0 && X(n-1) - X(i) >= 34)) g += `<text class="ax" x="${X(i)}" y="${H - 8}" text-anchor="middle">${p.label}</text>`; });
+  lo.forEach(s => g += `<path d="${path(s.idx)}" fill="none" stroke="var(--ctx)" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>`);
+  hi.forEach(s => g += `<path d="${path(s.idx)}" fill="none" stroke="${evoColor(s.pid)}" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>`);
+  const labs = hi.map(s => ({ s, v: s.idx[n-1], y: Y(s.idx[n-1]) })).sort((a,b) => a.y - b.y);
+  labs.forEach(l => g += `<circle cx="${X(n-1)}" cy="${l.y}" r="4.5" fill="${evoColor(l.s.pid)}" stroke="var(--surface)" stroke-width="2"/>`);
+  for (let i = 1; i < labs.length; i++) if (labs[i].y - labs[i-1].y < 14) labs[i].y = labs[i-1].y + 14;
+  const over = labs.length ? labs[labs.length-1].y - (m.t + ih + 4) : 0;
+  if (over > 0) labs.forEach(l => l.y -= over);
+  labs.forEach(l => { const nm = pname(l.s.pid).replace(/\s*\(exemplo\)/, ""), cut = narrow ? 8 : 12; g += `<text class="lbl" x="${X(n-1) + 9}" y="${l.y + 4}">${esc(nm.length > cut ? nm.slice(0, cut - 1) + "…" : nm)} <tspan class="ax" style="font-weight:500;fill:var(--muted)">${fmtIdx(l.v)}</tspan></text>`; });
+  g += `<line id="ef-x" y1="${m.t}" y2="${m.t + ih}" stroke="var(--muted)" visibility="hidden"/><g id="ef-d"></g>`;
+  g += `<rect class="evo-hit" x="${m.l - 10}" y="${m.t}" width="${iw + 20}" height="${ih}" fill="transparent"/>`;
+  box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="Índice de aproveitamento de cada jogador por semana">${g}</svg><div class="evo-tip" hidden></div>`;
+  const svg = box.querySelector("svg"), tip = box.querySelector(".evo-tip"), cross = box.querySelector("#ef-x"), dots = box.querySelector("#ef-d");
+  const show = ev => {
+    const r = svg.getBoundingClientRect(), px = (ev.clientX - r.left) * W / r.width;
+    const i = Math.max(0, Math.min(n - 1, Math.round(n === 1 ? 0 : (px - m.l) / iw * (n - 1))));
+    cross.setAttribute("x1", X(i)); cross.setAttribute("x2", X(i)); cross.setAttribute("visibility", "visible");
+    dots.innerHTML = hi.filter(s => s.idx[i] != null).map(s => `<circle cx="${X(i)}" cy="${Y(s.idx[i])}" r="5" fill="${evoColor(s.pid)}" stroke="var(--surface)" stroke-width="2"/>`).join("");
+    const p = d.points[i], rows = d.series.filter(s => s.idx[i] != null).sort((a,b) => b.idx[i] - a.idx[i] || pname(a.pid).localeCompare(pname(b.pid), "pt-BR"));
+    tip.innerHTML = `<div class="t">${esc(p.name.replace(" (pontos em dobro)", ""))} <span class="muted" style="font-weight:400">· ${dd(pd(p.ev.date))}</span></div>` +
+      rows.map(s => { const col = evoColor(s.pid); return `<div class="rw ${col ? "" : "dim"}"><span class="d" style="background:${col || "var(--ctx)"}"></span><span>${esc(pname(s.pid))}</span><span class="v">${fmtIdx(s.idx[i])}</span><span class="g" style="min-width:40px">${s.day[i]}</span></div>`; }).join("");
+    tip.hidden = false;
+    if (narrow){ tip.classList.add("below"); return; }
+    const bw = box.clientWidth, tw = tip.offsetWidth, xPix = X(i) * r.width / W + 8;
+    tip.style.left = (xPix + 14 + tw > bw ? Math.max(4, xPix - tw - 14) : xPix + 14) + "px";
+  };
+  const hide = () => { if (narrow) return; tip.hidden = true; cross.setAttribute("visibility", "hidden"); dots.innerHTML = ""; };
+  const hit = box.querySelector(".evo-hit");
+  hit.addEventListener("pointermove", show); hit.addEventListener("pointerdown", show); hit.addEventListener("pointerleave", hide);
+}
+let _evoT; window.addEventListener("resize", () => { clearTimeout(_evoT); _evoT = setTimeout(() => { if (S.tab === "evolucao") { drawEvo(); drawRank(); drawEff(); } if (S.tab === "inicio") drawHome(); }, 150); });
 
 // ---------- Melhores semanas (resultados válidos) ----------
 function bestWeeksView(){
