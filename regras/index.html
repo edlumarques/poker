@@ -91,6 +91,11 @@ const DEFAULT_CFG = {
   prizes:        { cash: [5000, 3000, 2000], tourney: [5000, 3000, 2000] },
   special:       { quadra: 20, straight_flush: 50, royal: 100 }
 };
+// Regulamento 2027. Enquanto o grupo vota, EM_VOTACAO = true; depois de aprovado, troque para false.
+const EM_VOTACAO = true;
+const CFG_2027 = { ...DEFAULT_CFG, first_month: 2, tourney: { ...DEFAULT_CFG.tourney, split_small: [70, 30], split_min: 10 } };
+const LABEL_2027 = EM_VOTACAO ? "Proposta para 2027, em votação pelo grupo." : "Regulamento 2027.";
+const BLINDS_2027 = [[100,200,0],[200,400,400],[500,1000,1000],[1000,2000,2000],[1500,3000,3000],[3000,6000,6000]];
 const WD = ["domingo","segunda-feira","terça-feira","quarta-feira","quinta-feira","sexta-feira","sábado"];
 const WDP = ["domingos","segundas","terças","quartas","quintas","sextas","sábados"];
 const MONL = ["janeiro","fevereiro","março","abril","maio","junho","julho","agosto","setembro","outubro","novembro","dezembro"];
@@ -109,7 +114,8 @@ function merge(c){
 function prizeRows(list){ return list.map((v,i) => `<tr><td>${ord(i+1)} lugar</td><td class="r num">${brl(v)}</td></tr>`).join(""); }
 function splitText(split){ return split.map((p,i) => `${ord(i+1)} ${fnum(p)}%`).join(" · "); }
 
-function render(c, label){
+function render(c, label, r27){
+  const small = c.tourney.split_small?.length ? c.tourney.split_small : null, min = c.tourney.split_min || 10;
   const lastMonth = MONL[(Number(c.first_month) - 1 + Number(c.installments) - 1) % 12];
   const sumPrize = [...c.prizes.cash, ...c.prizes.tourney].reduce((a,b) => a + b, 0);
   document.getElementById("main").innerHTML = `
@@ -118,7 +124,7 @@ function render(c, label){
     <p>${label}</p>
   </div>
   <nav class="toc" aria-label="Seções">
-    <a href="#encontros">Encontros</a><a href="#pontos">Pontuação</a><a href="#cash">Cash game</a><a href="#torneio">Torneio</a><a href="#final">Dia final</a><a href="#premios">Prêmios</a><a href="#maos">Mãos especiais</a><a href="#mensalidades">Mensalidades</a>
+    <a href="#encontros">Encontros</a><a href="#pontos">Pontuação</a><a href="#cash">Cash game</a><a href="#torneio">Torneio</a><a href="#final">Dia final</a><a href="#premios">Prêmios</a><a href="#maos">Mãos especiais</a><a href="#mensalidades">Mensalidades</a>${r27 ? `<a href="#mesa">Na mesa</a>` : ""}
   </nav>
 
   <section id="encontros"><h3><span class="n">1</span>Encontros e rodízio de casas</h3>
@@ -126,6 +132,7 @@ function render(c, label){
       <li>O grupo se reúne toda <b>${WD[c.weekday]}</b>. Cada noite tem <b>um cash game e um torneio</b>, com pontuações separadas.</li>
       <li>O encontro acontece na casa de um jogador, em rodízio. A próxima casa é a de quem recebeu menos vezes na temporada; em empate, vale a ordem fixa do rodízio.</li>
       <li>Se uma semana for trocada de casa, quem foi pulado volta a ser o próximo.</li>
+      ${r27 ? `<li>Chegada recomendada às <b>19:00</b>. O jogo começa com no mínimo <b>4 jogadores</b>.</li>` : ""}
     </ul>
   </section>
 
@@ -154,6 +161,10 @@ function render(c, label){
     <ul>
       <li>A classificação do dia é pelo <b>resultado</b>: valor das fichas no fim menos o que foi gasto em cacifes.</li>
       <li>Quem <b>passar de ${c.cash.limit} cacifes</b> ou <b>jogar menos de 2 horas</b> fica com <b>0 ponto</b> naquela semana e vai para o fim da classificação.</li>
+      ${r27 ? `<li>Vai até as <b>22:30</b>, incluindo o jantar. Para pontuar, é preciso chegar até as <b>20:30</b>.</li>
+      <li>Small blind 50 e big blind 100.</li>
+      <li><b>Recompra dupla:</b> quem puder recomprar pode pegar 2 cacifes de uma vez.</li>
+      <li>Com a pontuação zerada, dá para chegar a <b>10 cacifes</b>.</li>` : ""}
       <li>No fim da noite, as fichas contadas precisam bater com as fichas compradas.</li>
     </ul>
   </section>
@@ -162,12 +173,17 @@ function render(c, label){
     <div class="facts">
       <div class="fact"><div class="k">Buy-in</div><div class="v">${brl(c.tourney.buyin)}</div></div>
       <div class="fact"><div class="k">Re-buy</div><div class="v">${brl(c.tourney.rebuy)}</div></div>
+      ${r27 ? `<div class="fact"><div class="k">Fichas por cacife</div><div class="v">25.000</div></div>` : ""}
     </div>
     <ul>
-      <li>Re-buy permitido <b>até o 2º nível de blinds</b>.</li>
+      <li>Re-buy permitido <b>até o 2º nível de blinds</b>${r27 ? " + uma mão, um por jogador" : ""}.</li>
       <li>A posição final define os pontos: o campeão do dia é o 1º, e quem sai primeiro fica com a última posição.</li>
-      <li>O prêmio do dia é a soma dos buy-ins e re-buys, dividido assim: <b>${splitText(c.tourney.split)}</b>.</li>
+      <li>O prêmio do dia é a soma dos buy-ins e re-buys, dividido assim: ${small ? `com menos de ${min} entradas, <b>${splitText(small)}</b>; com ${min} ou mais, <b>${splitText(c.tourney.split)}</b>. Re-buys contam como entradas` : `<b>${splitText(c.tourney.split)}</b>`}.</li>
     </ul>
+    ${r27 ? `<h4>Níveis de blinds (20 minutos cada)</h4>
+    <div class="tbl"><table><thead><tr><th>Nível</th><th class="r">Small</th><th class="r">Big</th><th class="r">Ante</th></tr></thead><tbody>
+      ${BLINDS_2027.map((b,i) => `<tr><td>${i+1}</td><td class="r num">${fnum(b[0])}</td><td class="r num">${fnum(b[1])}</td><td class="r num">${b[2] ? fnum(b[2]) : "—"}</td></tr>`).join("")}
+    </tbody></table></div>${EM_VOTACAO ? `<p class="note" style="margin:8px 0 0">Quem paga o ante e a ordem entre blind e ante estão em votação.</p>` : ""}` : ""}
   </section>
 
   <section id="final"><h3><span class="n">5</span>Dia final</h3>
@@ -175,6 +191,8 @@ function render(c, label){
       <li>Pontos <b>em dobro</b> no cash e no torneio, sem descarte.</li>
       <li>Cash: cacife de <b>${brl(c.final_cash.buyin)}</b> = ${fnum(c.final_cash.chips)} fichas, limite de <b>${c.final_cash.limit} cacifes</b>.</li>
       <li>Torneio: buy-in de <b>${brl(c.final_tourney.buyin)}</b>, re-buy de ${brl(c.final_tourney.rebuy)}. Prêmio do dia: <b>${splitText(c.final_tourney.split)}</b>.</li>
+      ${r27 ? `<li>Horários previstos: cash das <b>8:00 às 11:00</b> (3 horas + uma volta) e torneio das <b>13:30 às 17:00</b> (3 horas + uma mão).</li>
+      <li>No torneio final, cada cacife tem <b>50.000 fichas</b> e os níveis de blinds duram 30 minutos.</li>` : ""}
     </ul>
   </section>
 
@@ -187,7 +205,7 @@ function render(c, label){
   </section>
 
   <section id="maos"><h3><span class="n">7</span>Mãos especiais</h3>
-    <p style="margin:0 0 6px">Feitas com as <b>duas cartas da mão</b>. Quem fizer recebe o valor abaixo <b>de cada um dos outros presentes</b>.</p>
+    <p style="margin:0 0 6px">Feitas com as <b>duas cartas da mão</b>. Quem fizer recebe o valor abaixo <b>de cada um dos outros presentes</b>.${r27 ? " A jogada precisa terminar em <b>showdown</b>, e duas mãos podem ser premiadas ao mesmo tempo." : ""}</p>
     <div class="tbl"><table><thead><tr><th>Mão</th><th class="r">Cada presente paga</th></tr></thead><tbody>
       <tr><td>Quadra</td><td class="r num">${brl(c.special.quadra)}</td></tr>
       <tr><td>Straight flush</td><td class="r num">${brl(c.special.straight_flush)}</td></tr>
@@ -207,11 +225,20 @@ function render(c, label){
     </ul>
   </section>
 
-  <footer>Sem login, esta página mostra o Regulamento 2027. Quem já entrou no app vê as regras salvas de cada temporada.</footer>`;
+  ${r27 ? `<section id="mesa"><h3><span class="n">9</span>Na mesa</h3>
+    <ul>
+      <li>Com o celular em uso durante a mão, só vale <b>call ou fold</b>.</li>
+      <li>Ausência na mesa é <b>fold</b>.</li>
+      <li>Errar ao distribuir ou no corte das cartas custa um <b>blind adicional</b>.</li>
+      <li>Quem falar fora de hora e atrapalhar outro jogador fica <b>uma mão fora</b>, se o jogador lesado se pronunciar.</li>
+    </ul>
+  </section>` : ""}
+
+  <footer>Sem login, esta página mostra ${EM_VOTACAO ? "a proposta de regras para" : "o Regulamento"} 2027. Quem já entrou no app vê as regras salvas de cada temporada.</footer>`;
 }
 
 async function init(){
-  render(DEFAULT_CFG, "Regulamento 2027.");
+  render(CFG_2027, LABEL_2027, true);
   if (!window.supabase) return;
   try {
     const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
@@ -221,10 +248,12 @@ async function init(){
     if (error || !data?.length) return;
     const sel = document.getElementById("season");
     const y = new Date().getFullYear();
-    const pick = (data.find(s => s.year === y) || data[0]).id;
-    sel.innerHTML = data.map(s => `<option value="${s.id}" ${s.id === pick ? "selected" : ""}>Temporada ${s.year}</option>`).join("");
+    // Sem temporada 2027 criada no app (ou durante a votação), a proposta aparece como opção e abre primeiro.
+    const prop = EM_VOTACAO || !data.some(s => s.year >= 2027);
+    const pick = prop ? 0 : (data.find(s => s.year === y) || data[0]).id;
+    sel.innerHTML = (prop ? `<option value="0" selected>${EM_VOTACAO ? "Proposta" : "Regulamento"} 2027</option>` : "") + data.map(s => `<option value="${s.id}" ${s.id === pick ? "selected" : ""}>Temporada ${s.year}</option>`).join("");
     sel.hidden = false;
-    const show = id => { const s = data.find(x => x.id === Number(id)); render(merge(s.config), `Temporada ${s.year}, conforme as regras salvas no app.`); };
+    const show = id => { if (!Number(id)) return render(CFG_2027, LABEL_2027, true); const s = data.find(x => x.id === Number(id)); render(merge(s.config), `Temporada ${s.year}, conforme as regras salvas no app.`, s.year >= 2027); };
     sel.addEventListener("change", e => show(e.target.value));
     show(pick);
   } catch(e){ /* sem conexão: fica o regulamento padrão */ }

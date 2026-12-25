@@ -407,10 +407,12 @@ function tourneyResults(ev){
   const rows = S.tourney.filter(r => r.event_id === ev.id);
   const N = rows.length, rebuys = rows.filter(r => r.rebuy).length;
   const pool = N * c.buyin + rebuys * c.rebuy, out = {};
+  // Re-buy conta como entrada. Com poucas entradas vale a divisão reduzida, se a temporada tiver uma.
+  const split = !ev.is_final && c.split_small?.length && N + rebuys < (c.split_min || 10) ? c.split_small : c.split;
   rows.forEach(r => {
     const pos = Number(r.position) || null;
     const pts = pos ? Math.max(0, N - pos + 1) : 0;
-    const prize = pos && pos <= c.split.length ? Math.round(pool * c.split[pos-1]) / 100 : 0;
+    const prize = pos && pos <= split.length ? Math.round(pool * split[pos-1]) / 100 : 0;
     out[r.player_id] = { pts, pos, rebuy: r.rebuy, prize };
   });
   return { out, pool, N, rebuys };
@@ -1357,6 +1359,8 @@ function adminView(){
       <label class="f" for="cf-tb">Buy-in semanal (R$)<input id="cf-tb" type="number" step="0.01" value="${c.tourney.buyin}"></label>
       <label class="f" for="cf-tr">Re-buy semanal (R$)<input id="cf-tr" type="number" step="0.01" value="${c.tourney.rebuy}"></label>
       <label class="f" for="cf-ts">Divisão do prêmio do dia (%)<input id="cf-ts" type="text" value="${c.tourney.split.join(", ")}"></label>
+      <label class="f" for="cf-tss">Divisão com poucas entradas (%)<input id="cf-tss" type="text" placeholder="vazio = não usar" value="${(c.tourney.split_small || []).join(", ")}"></label>
+      <label class="f" for="cf-tsm">Usar com menos de (entradas + re-buys)<input id="cf-tsm" type="number" min="1" value="${c.tourney.split_min || 10}"></label>
       <label class="f" for="cf-ftb">Buy-in no dia final (R$)<input id="cf-ftb" type="number" step="0.01" value="${c.final_tourney.buyin}"></label>
       <label class="f" for="cf-ftr">Re-buy no dia final (R$)<input id="cf-ftr" type="number" step="0.01" value="${c.final_tourney.rebuy}"></label>
       <label class="f" for="cf-fts">Divisão no dia final (%)<input id="cf-fts" type="text" value="${c.final_tourney.split.join(", ")}"></label>
@@ -1502,14 +1506,14 @@ document.addEventListener("submit", async e => {
       const n = id => Number(document.getElementById(id).value);
       const list = id => document.getElementById(id).value.split(/[;,\s]+/).map(x => Number(x.replace(",", "."))).filter(x => !isNaN(x) && x > 0);
       const err = document.getElementById("cfg-err");
-      const ts = list("cf-ts"), fts = list("cf-fts");
-      const bad = [["Divisão do prêmio do dia", ts], ["Divisão no dia final", fts]].find(([,l]) => Math.round(l.reduce((a,b) => a + b, 0)) !== 100);
+      const ts = list("cf-ts"), fts = list("cf-fts"), tss = list("cf-tss");
+      const bad = [["Divisão do prêmio do dia", ts], ["Divisão no dia final", fts], ...(tss.length ? [["Divisão com poucas entradas", tss]] : [])].find(([,l]) => Math.round(l.reduce((a,b) => a + b, 0)) !== 100);
       if (bad){ err.textContent = `${bad[0]} precisa somar 100% (hoje soma ${bad[1].reduce((a,b) => a + b, 0)}%).`; err.hidden = false; return; }
       const config = { ...cur,
         fee: n("cf-fee"), installments: n("cf-inst"), first_month: n("cf-fm"), weekday: n("cf-wd"), top_n: n("cf-top"), season_weeks: n("cf-sw") || 0,
         cash: { buyin: n("cf-cb"), chips: n("cf-cc"), limit: n("cf-cl") },
         final_cash: { buyin: n("cf-fcb"), chips: n("cf-fcc"), limit: n("cf-fcl") },
-        tourney: { buyin: n("cf-tb"), rebuy: n("cf-tr"), split: ts },
+        tourney: { buyin: n("cf-tb"), rebuy: n("cf-tr"), split: ts, split_small: tss, split_min: n("cf-tsm") || 10 },
         final_tourney: { buyin: n("cf-ftb"), rebuy: n("cf-ftr"), split: fts },
         prizes: { cash: list("cf-pc"), tourney: list("cf-pt") },
         special: { quadra: n("cf-hq"), straight_flush: n("cf-hs"), royal: n("cf-hr") } };
